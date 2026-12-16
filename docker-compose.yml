@@ -1,0 +1,62 @@
+services:
+  app-database:
+    image: mongo:7
+    container_name: user-mongodb
+    restart: unless-stopped
+    env_file: ./.env
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: ${MONGODB_USER}
+      MONGO_INITDB_ROOT_PASSWORD: ${MONGODB_PASSWORD}
+    ports:
+      - "${MONGODB_LOCAL_PORT}:${MONGODB_DOCKER_PORT}"
+    volumes:
+      - db:/data/db
+
+  rabbitmq:
+    image: rabbitmq:3-management-alpine
+    container_name: user-rabbitmq
+    restart: unless-stopped
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD}
+    ports:
+      - "5672:5672"
+      - "15672:15672"
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  node-app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        NODE_DOCKER_PORT: ${API_PORT}
+    image: nodejs
+    container_name: nodejs
+    depends_on:
+      app-database:
+        condition: service_started
+      rabbitmq:
+        condition: service_healthy
+    restart: on-failure
+    env_file: ./.env
+    ports:
+      - "${NODE_LOCAL_PORT}:${API_PORT}"
+    environment:
+      - DB_HOST=${DB_HOST}
+      - DB_NAME=${DB_NAME}
+      - DB_USER=${DB_USER}
+      - DB_PASSWORD=${DB_PASSWORD}
+      - DB_PORT=${DB_PORT}
+      - API_PORT=${API_PORT}
+      - RABBITMQ_URL=${RABBITMQ_URL}
+    volumes:
+      - .:/home/node/app
+      - node_modules:/home/node/app/node_modules
+
+volumes:
+  db:
+  node_modules:
